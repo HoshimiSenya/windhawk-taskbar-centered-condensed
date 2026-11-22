@@ -179,12 +179,17 @@ __int64 WINAPI CTraySearchControl__WndProc_Hook(void* pThis, void* pHwnd, unsign
 }
 interface ITaskGroup;
 interface ITaskItem;
-using CTaskBand__UpdateItemIcon_WithArgs_t = void(WINAPI*)(void* pThis, ITaskGroup* param1, ITaskItem* param2);
+// _UpdateItemIcon has a third parameter whose type changed between Windows
+// builds: it was `std::vector<TaskbarIcon::Variant>` up to 24H2 and became
+// `std::vector<TaskbarIcon::IconMetrics>` in 25H2/26H2. The third argument is
+// passed by pointer in a register and is never inspected here, so it is taken
+// as an opaque pointer to keep the hook ABI-compatible with either build.
+using CTaskBand__UpdateItemIcon_WithArgs_t = void(WINAPI*)(void* pThis, ITaskGroup* param1, ITaskItem* param2, const void* param3);
 CTaskBand__UpdateItemIcon_WithArgs_t CTaskBand__UpdateItemIcon_WithArgs_Original;
-void WINAPI CTaskBand__UpdateItemIcon_WithArgs_Hook(void* pThis, ITaskGroup* param1, ITaskItem* param2) {
+void WINAPI CTaskBand__UpdateItemIcon_WithArgs_Hook(void* pThis, ITaskGroup* param1, ITaskItem* param2, const void* param3) {
   Wh_Log(L"Method called: CTaskBand__UpdateItemIcon");
   if (CTaskBand__UpdateItemIcon_WithArgs_Original) {
-    CTaskBand__UpdateItemIcon_WithArgs_Original(pThis, param1, param2);
+    CTaskBand__UpdateItemIcon_WithArgs_Original(pThis, param1, param2, param3);
   }
   ApplySettingsFromTaskbarThreadIfRequired();
 }

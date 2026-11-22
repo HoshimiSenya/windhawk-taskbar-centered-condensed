@@ -1,180 +1,180 @@
 - TaskbarHeight: 74
-  $name: Taskbar height
-  $description: Set the height of the taskbar. Default is 74
+  $name: 任务栏高度
+  $description: 设置任务栏的高度。默认 74
   $type: unsigned int
 
 - TaskbarIconSize: 42
-  $name: Taskbar icon size
-  $description: Set the width and height of taskbar icons. Values below 8 are clamped to 8; values above the current taskbar/button size are clamped to fit. Default is 42
+  $name: 任务栏图标大小
+  $description: 设置任务栏图标的宽度和高度。小于 8 的值会被限制为 8；大于当前任务栏/按钮大小的值会被限制以适配。默认 42
   $type: unsigned int
 
 - TaskbarButtonSize: 72
-  $name: Taskbar button size
-  $description: Set the size (width and height) of taskbar buttons. Default is 72
+  $name: 任务栏按钮大小
+  $description: 设置任务栏按钮的尺寸（宽度和高度）。默认 72
   $type: unsigned int
 
 - TaskbarOffsetY: 6
-  $name: Taskbar vertical offset
-  $description: Move the taskbar up or down. Padding of the same value is applied to the top. Default is 6
+  $name: 任务栏垂直偏移
+  $description: 将任务栏向上或向下移动，顶部会应用相同数值的内边距。默认 6
   $type: unsigned int
 
 - TrayTaskGap: 10
-  $name: Tray task gap
-  $description: Adjust the space between the task area and the tray area. Default is 10
+  $name: 托盘与任务区域间距
+  $description: 调整任务区域与托盘区域之间的间距。默认 10
   $type: unsigned int
 
 - TaskbarBackgroundHorizontalPadding: 2
-  $name: Taskbar background horizontal padding
-  $description: Set the horizontal padding on both sides of the taskbar background. Default is 2
+  $name: 任务栏背景水平内边距
+  $description: 设置任务栏背景左右两侧的水平内边距。默认 2
   $type: unsigned int
 
 - FullWidthTaskbarBackground: false
-  $name: Full-width taskbar background
-  $description: When enabled, the taskbar background fills the entire width of the screen, similar to the default Windows behavior. Default is off
+  $name: 全宽任务栏背景
+  $description: 启用后，任务栏背景会铺满整个屏幕宽度，类似 Windows 的默认行为。默认关闭
   $type: bool
 
 - IgnoreShowDesktopButton: false
-  $name: Ignore "Show Desktop" button
-  $description: When enabled, the "Show Desktop" button is ignored in width calculations. Default is off
+  $name: 忽略“显示桌面”按钮
+  $description: 启用后，计算宽度时将忽略“显示桌面”按钮。默认关闭
   $type: bool
 
 - TaskbarCornerRadius: 22
-  $name: Taskbar corner radius
-  $description: Controls how rounded the taskbar corners appear. Default is 22
+  $name: 任务栏圆角半径
+  $description: 控制任务栏圆角的弧度。默认 22
   $type: unsigned int
 
 - TaskButtonCornerRadius: 18
-  $name: Task button corner radius
-  $description: Controls how rounded the corners of individual task buttons are. Default is 18
+  $name: 任务按钮圆角半径
+  $description: 控制各个任务按钮圆角的弧度。默认 18
   $type: unsigned int
 
 - FlatTaskbarBottomCorners: false
-  $name: Flat bottom corners
-  $description: When enabled, the bottom corners of the taskbar will be squared and the taskbar will dock to the screen edge. This overrides the taskbar offset; this is always on with the full-width taskbar background option. Default is off
+  $name: 底部直角
+  $description: 启用后，任务栏底部两角变为直角，并贴合屏幕边缘。此选项会覆盖任务栏垂直偏移；启用“全宽任务栏背景”时始终开启。默认关闭
   $type: bool
 
 - CustomizeTaskbarBackground: true
-  $name: Stylize the taskbar background
-  $description: When enabled, this mod applies its taskbar background visuals. When disabled, this mod skips all taskbar background changes so other Windhawk mods can provide their own background. Default is on
+  $name: 自定义任务栏背景
+  $description: 启用后，本模组会应用自己的任务栏背景视觉效果。禁用后，本模组会跳过所有任务栏背景修改，以便由其它 Windhawk 模组提供背景。默认开启
   $type: bool
 
 - DisableCustomBlurBackground: false
-  $name: Disable custom blur background
-  $description: When enabled, the WindhawkBlur brush is skipped and only the fallback color is used, producing a solid background. Background blur, tint, tint color, luminosity, saturation, and inversion settings are ignored. This also activates automatically when background tint is 100, background blur amount is 0, or background inversion is 100. Default is off
+  $name: 禁用自定义模糊背景
+  $description: 启用后，将跳过 WindhawkBlur 画刷，仅使用后备颜色，呈现纯色背景。背景模糊、色调、色调颜色、亮度、饱和度和反相设置都将被忽略。当背景色调为 100、背景模糊量为 0 或背景反相为 100 时也会自动启用。默认关闭
   $type: bool
 
 - TaskbarBackgroundOpacity: 100
-  $name: Background opacity
-  $description: Adjust the opacity of the taskbar background. 0 = fully transparent, 100 = fully opaque. Default is 100
+  $name: 背景不透明度
+  $description: 调整任务栏背景的不透明度。0 = 完全透明，100 = 完全不透明。默认 100
   $type: unsigned int
 
 - TaskbarBackgroundTint: 0
-  $name: Background tint
-  $description: Modify the taskbar tint level. Higher values = more tint. Range 0-100. Default is 0
+  $name: 背景色调强度
+  $description: 调整任务栏的色调程度。数值越大色调越重。范围 0-100。默认 0
   $type: unsigned int
 
 - TaskbarBackgroundLuminosity: 20
-  $name: Background luminosity
-  $description: Adjust luminosity of the taskbar background. Higher values = more opaque, lower values = more glass-like. Range 0-100. Default is 20
+  $name: 背景亮度
+  $description: 调整任务栏背景的亮度。数值越大越不透明，数值越小越接近玻璃质感。范围 0-100。默认 20
   $type: unsigned int
 
 - TaskbarBackgroundBlurAmount: 30
-  $name: Background blur amount
-  $description: WindhawkBlur Gaussian blur amount. Higher values make the taskbar glass blur stronger. Must be non-negative. Default is 30
+  $name: 背景模糊量
+  $description: WindhawkBlur 的高斯模糊量。数值越大，任务栏的玻璃模糊效果越强。必须为非负数。默认 30
   $type: unsigned int
 
 - TaskbarBackgroundTintColor: "{ThemeResource CardStrokeColorDefaultSolid}"
-  $name: Background tint color
-  $description: WindhawkBlur tint color. Accepts `#RRGGBB`, `#AARRGGBB`, or {ThemeResource Name}. Default is {ThemeResource CardStrokeColorDefaultSolid}. Use {ThemeResource SystemBaseHighColor} if you want white color when Windows is in dark mode, or black in light mode.
+  $name: 背景色调颜色
+  $description: WindhawkBlur 的色调颜色。支持 `#RRGGBB`、`#AARRGGBB` 或 {ThemeResource 名称}。默认 {ThemeResource CardStrokeColorDefaultSolid}。若希望深色模式下显示白色、浅色模式下显示黑色，请使用 {ThemeResource SystemBaseHighColor}。
   $type: string
 
 - TaskbarBackgroundTintSaturation: 200
-  $name: Background saturation
-  $description: WindhawkBlur saturation applied before tint. 0 = grayscale, 100 = normal, 200-500 = boosted saturation. Must be non-negative. Default is 200. Max is 500
+  $name: 背景饱和度
+  $description: 在应用色调前对 WindhawkBlur 施加的饱和度。0 = 灰度，100 = 正常，200-500 = 增强饱和度。必须为非负数。默认 200，最大 500
   $type: unsigned int
 
 - TaskbarBackgroundInversion: 10
-  $name: Background inversion
-  $description: Inverts the blurred background behind the taskbar to enhance contrast. 0 = off, 100 = fully inverted. Default is 10
+  $name: 背景反相
+  $description: 将任务栏后方模糊的背景反相，以增强对比度。0 = 关闭，100 = 完全反相。默认 10
   $type: unsigned int
 
 - TaskbarBackgroundFallbackColor: "{ThemeResource CardStrokeColorDefaultSolid}"
-  $name: Background fallback color
-  $description: Color used when transparency effects or energy saver disable blur, or when the custom blur background is disabled. Accepts `#RRGGBB`, `#AARRGGBB`, or {ThemeResource Name}. Default is {ThemeResource CardStrokeColorDefaultSolid}
+  $name: 背景后备颜色
+  $description: 在透明效果或节能模式禁用模糊时，或自定义模糊背景被禁用时使用的颜色。支持 `#RRGGBB`、`#AARRGGBB` 或 {ThemeResource 名称}。默认 {ThemeResource CardStrokeColorDefaultSolid}
   $type: string
 
 - TaskbarBorderOpacity: 10
-  $name: Border opacity
-  $description: Set the opacity of the taskbar border, as well as the app dividers. Range 0-100. Default is 10
+  $name: 边框不透明度
+  $description: 设置任务栏边框以及应用分隔线的不透明度。范围 0-100。默认 10
   $type: unsigned int
 
 - TaskbarBorderColorHex: "#ffffff"
-  $name: Border color (HEX)
-  $description: Set the color of the taskbar border and app dividers, Hex color as `#RRGGBB`. Default is `#ffffff`
+  $name: 边框颜色（十六进制）
+  $description: 设置任务栏边框和应用分隔线的颜色，十六进制格式为 `#RRGGBB`。默认 `#ffffff`
   $type: string hex color
 
 - TaskbarBorderThickness: 8
-  $name: Taskbar border thickness scale (%)
-  $description: Set the scale of the taskbar border. Range 0-100. Default is 8
+  $name: 任务栏边框粗细比例（%）
+  $description: 设置任务栏边框的粗细比例。范围 0-100。默认 8
   $type: unsigned int percentage
 
 - AppsDividerThickness: 8
-  $name: Apps divider thickness scale (%)
-  $description: Set the thickness scale of the taskbar dividers. Range 0-100. Default is 8
+  $name: 应用分隔线粗细比例（%）
+  $description: 设置任务栏应用分隔线的粗细比例。范围 0-100。默认 8
   $type: unsigned int percentage
 
 - AppsDividerVerticalScale: 40
-  $name: Apps divider vertical scale (%)
-  $description: Set the vertical scale of the taskbar dividers. Range 0-100. Default is 40
+  $name: 应用分隔线垂直比例（%）
+  $description: 设置任务栏应用分隔线的垂直比例。范围 0-100。默认 40
   $type: unsigned int percentage
 
 - AppsDividerAlignment: ""
-  $name: Choose the side on which the app dividers should appear
+  $name: 应用分隔线的显示位置
   $options:
-  - left: Left side
-  - right: Right side
+  - left: 左侧
+  - right: 右侧
 
 - DividedAppNames: ""
-  $name: App names for divider placement
-  $description: Type partial app names where you'd like a divider to appear. Use ; to separate multiple entries (e.g., Steam; Notepad\+\+; Settings). Case-insensitive and supports regex.
+  $name: 添加分隔线的应用名称
+  $description: 输入应用名称的片段，即可在对应位置添加分隔线。使用 ; 分隔多个条目（例如 Steam; Notepad\+\+; Settings）。不区分大小写，支持正则表达式。
   $type: string regex
 
 - TrayAreaDivider: false
-  $name: Tray area divider
-  $description: When enabled, the tray area will be separated by a divider. Default is off
+  $name: 托盘区分隔线
+  $description: 启用后，托盘区域会单独用分隔线隔开。默认关闭
   $type: bool
 
 - StyleTrayArea: false
-  $name: Modify the tray area appearance
-  $description: When enabled, the options for tray icon size will take effect. Default is off
+  $name: 修改托盘区域外观
+  $description: 启用后，托盘图标大小相关选项才会生效。默认关闭
   $type: bool
 
 - TrayIconSize: 15
-  $name: Tray icon size
-  $description: Set the width and height of tray icons. Minimum is 15. Default is 15
+  $name: 托盘图标大小
+  $description: 设置托盘图标的宽度和高度。最小值为 15。默认 15
   $type: unsigned int
 
 - TrayButtonSize: 30
-  $name: Tray button size
-  $description: Set the size (width and height) of tray buttons. Minimum is 20. Default is 30
+  $name: 托盘按钮大小
+  $description: 设置托盘按钮的尺寸（宽度和高度）。最小值为 20。默认 30
   $type: unsigned int
 
 - MoveFlyoutStartMenu: true
-  $name: Move Start Menu with Taskbar
-  $description: When enabled, the Start and Search menus are moved to align with taskbar size and location. Default is on.
+  $name: 开始菜单随任务栏移动
+  $description: 启用后，开始菜单和搜索菜单会移动，以对齐任务栏的大小和位置。默认开启
   $type: bool
 
 - MoveFlyoutControlCenter: true
-  $name: Move Control Center with Taskbar
-  $description: When enabled, the Control Center is moved to align with taskbar size and location. Default is on.
+  $name: 控制中心随任务栏移动
+  $description: 启用后，控制中心会移动，以对齐任务栏的大小和位置。默认开启
   $type: bool
 
 - MoveFlyoutNotificationCenter: true
-  $name: Move Notification Center with Taskbar
-  $description: When enabled, the Notification Center is moved to align with taskbar size and location. Default is on.
+  $name: 通知中心随任务栏移动
+  $description: 启用后，通知中心会移动，以对齐任务栏的大小和位置。默认开启
   $type: bool
 
 - AlignFlyoutInner: true
-  $name: Align flyout windows to the inside of the taskbar
-  $description: When enabled, the flyout windows will be aligned within the bounds of the taskbar. When off, they will be 50% inside the taskbar bounds. Default is on.
+  $name: 将浮出窗口对齐到任务栏内侧
+  $description: 启用后，浮出窗口会对齐在任务栏边界之内。关闭时，它们会有 50% 位于任务栏边界内。默认开启
   $type: bool
