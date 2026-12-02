@@ -36,9 +36,16 @@ Windows 11 的任务栏是固定的整条，图标挤在中间，托盘在右边
 
 ## 快速开始
 
+两个版本，设置界面语言不同，功能完全一致：
+
+| 文件 | 设置界面 |
+| --- | --- |
+| [`assembled-mod.cpp`](https://raw.githubusercontent.com/HoshimiSenya/windhawk-taskbar-centered-condensed/main/assembled-mod.cpp) | 中文 |
+| [`assembled-mod-en.cpp`](https://raw.githubusercontent.com/HoshimiSenya/windhawk-taskbar-centered-condensed/main/assembled-mod-en.cpp) | 英文 |
+
 **方法一：Windhawk 界面安装**（推荐）
 
-1. 复制 [`assembled-mod.cpp`](https://raw.githubusercontent.com/HoshimiSenya/windhawk-taskbar-centered-condensed/main/assembled-mod.cpp) 的全部内容
+1. 复制所选版本文件的全部内容
 2. 打开 Windhawk → `Explore` → `Create a new mod`
 3. `Ctrl+A` 全选，`Ctrl+V` 粘贴
 4. 点左上角 **Compile Mod**
@@ -46,7 +53,7 @@ Windows 11 的任务栏是固定的整条，图标挤在中间，托盘在右边
 
 **方法二：替换本地源码**（需管理员）
 
-把 `assembled-mod.cpp` 的内容写入：
+把所选版本文件的内容写入：
 
 ```text
 C:\ProgramData\Windhawk\ModsSource\local@taskbar-dock-like.wh.cpp
@@ -143,8 +150,6 @@ mod 通过 Windhawk 注入 explorer.exe，hook 掉 `taskbar.dll`、`Taskbar.View
 **26H2 的失败原因**：`CTaskBand::_UpdateItemIcon` 的第 3 个参数类型从 `vector<Variant>` 变成了 `vector<IconMetrics>`，而这条 hook 没有标记 `optional`。符号解析失败导致整个 mod 初始化中止。
 
 本分支的处理：把第 3 个参数改为不透明指针透传，并把三种版本签名都列为备选且标记 `optional`——这条 hook 只用于触发设置重新应用，属装饰性，不该因为它缺失让整个 mod 起不来。
-
-细节见 [docs/ADAPTATION.md](docs/ADAPTATION.md)。
 
 ## 构建
 

@@ -36,9 +36,16 @@ This mod already handles taskbar height and icon size; running other mods for th
 
 ## Quick start
 
+Two builds, differing only in the language of the settings UI:
+
+| File | Settings UI |
+| --- | --- |
+| [`assembled-mod.cpp`](https://raw.githubusercontent.com/HoshimiSenya/windhawk-taskbar-centered-condensed/main/assembled-mod.cpp) | Chinese |
+| [`assembled-mod-en.cpp`](https://raw.githubusercontent.com/HoshimiSenya/windhawk-taskbar-centered-condensed/main/assembled-mod-en.cpp) | English |
+
 **Method 1: Windhawk UI** (recommended)
 
-1. Copy the entire contents of [`assembled-mod.cpp`](https://raw.githubusercontent.com/HoshimiSenya/windhawk-taskbar-centered-condensed/main/assembled-mod.cpp)
+1. Copy the entire contents of the build you want
 2. Open Windhawk → `Explore` → `Create a new mod`
 3. `Ctrl+A` to select all, `Ctrl+V` to paste
 4. Click **Compile Mod** in the top-left corner
@@ -46,7 +53,7 @@ This mod already handles taskbar height and icon size; running other mods for th
 
 **Method 2: Replace the local source** (admin required)
 
-Write the contents of `assembled-mod.cpp` to:
+Write the contents of the chosen build to:
 
 ```text
 C:\ProgramData\Windhawk\ModsSource\local@taskbar-dock-like.wh.cpp
@@ -143,8 +150,6 @@ The mod injects into explorer.exe through Windhawk and hooks key functions in `t
 **Why 26H2 broke**: the third parameter of `CTaskBand::_UpdateItemIcon` changed from `vector<Variant>` to `vector<IconMetrics>`, and that hook was not marked `optional`. The failed symbol resolution aborted the whole mod's initialization.
 
 This branch passes the third parameter through as an opaque pointer and lists all three signature variants as fallbacks, marked `optional` - that hook only triggers a settings reapply and is decorative, so it should never take the whole mod down.
-
-Details in [docs/ADAPTATION.md](docs/ADAPTATION.md).
 
 ## Building
 
