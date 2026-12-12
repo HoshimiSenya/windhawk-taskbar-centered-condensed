@@ -2,7 +2,7 @@
 // @id              taskbar-dock-like
 // @name            TAI (taskbar as island) for Windows 11
 // @description     Centers and floats the taskbar, moves the system tray next to the task area, and serves as an all-in-one, one-click mod to transform the taskbar into an animated dock.
-// @version         1.5.247
+// @version         1.5.250
 // @author          DarkionAvey
 // @github          https://github.com/DarkionAvey
 // @include         explorer.exe
@@ -228,9 +228,12 @@ Huge thanks to these awesome developers who made this mod possible -- your contr
 #include <winrt/Windows.UI.Xaml.Automation.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
+#include <winrt/Windows.UI.Xaml.Hosting.h>
+#include <winrt/Windows.UI.Composition.h>
 #include <atomic>
 #include <functional>
 #include <limits>
+#include <list>
 #include <optional>
 #include <regex>
 #include <string>
@@ -432,6 +435,7 @@ struct TaskbarState {
   float lastTargetTrayOffsetX{0.0f};
   bool hasLastTargetTrayOffsetX{false};
   float lastTargetWidgetOffsetX{0.0f};
+  int loggedTrayLayoutTai{-1};
   float lastTargetWidgetOffsetY{0.0f};
   bool hasLastTargetWidgetOffset{false};
   float lastLeftMostEdgeTray{0};
@@ -831,6 +835,291 @@ FrameworkElement FindChildByClassName(FrameworkElement element,
     return EnumChildElements(element, [className](FrameworkElement child) {
         return winrt::get_class_name(child) == className;
     });
+}
+// ---- TAI 1.5.248: support for the newer taskbar XAML layout -----------------
+// On newer Windows builds the XAML root content is the Taskbar.TaskbarFrame
+// itself, and the system tray lives inside the TaskbarFrameRepeater as
+// Taskbar.TaskbarExtensionElement > ContentPresenter > SystemTray.SystemTrayFrame
+// instead of being a sibling of the taskbar frame.
+FrameworkElement FindDescendantByClassNameTai(FrameworkElement const& root,
+                                              PCWSTR className,
+                                              int maxDepth) {
+    if (!root || maxDepth <= 0) {
+        return nullptr;
+    }
+    int childrenCount = 0;
+    try {
+        childrenCount = Media::VisualTreeHelper::GetChildrenCount(root);
+    } catch (...) {
+        return nullptr;
+    }
+    for (int i = 0; i < childrenCount; i++) {
+        FrameworkElement child{nullptr};
+        try {
+            child = Media::VisualTreeHelper::GetChild(root, i).try_as<FrameworkElement>();
+        } catch (...) {
+            continue;
+        }
+        if (!child) {
+            continue;
+        }
+        if (winrt::get_class_name(child) == className) {
+            return child;
+        }
+        if (auto found = FindDescendantByClassNameTai(child, className, maxDepth - 1)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+bool IsTrayExtensionElementTai(FrameworkElement const& element) {
+    if (!element || winrt::get_class_name(element) != L"Taskbar.TaskbarExtensionElement") {
+        return false;
+    }
+    return static_cast<bool>(
+        FindDescendantByClassNameTai(element, L"SystemTray.SystemTrayFrame", 4));
+}
+FrameworkElement FindTrayExtensionElementTai(FrameworkElement const& repeater,
+                                             FrameworkElement* trayFrameOut) {
+    if (!repeater) {
+        return nullptr;
+    }
+    int childrenCount = 0;
+    try {
+        childrenCount = Media::VisualTreeHelper::GetChildrenCount(repeater);
+    } catch (...) {
+        return nullptr;
+    }
+    for (int i = 0; i < childrenCount; i++) {
+        FrameworkElement child{nullptr};
+        try {
+            child = Media::VisualTreeHelper::GetChild(repeater, i).try_as<FrameworkElement>();
+        } catch (...) {
+            continue;
+        }
+        if (!child || winrt::get_class_name(child) != L"Taskbar.TaskbarExtensionElement") {
+            continue;
+        }
+        if (auto frame = FindDescendantByClassNameTai(child, L"SystemTray.SystemTrayFrame", 4)) {
+            if (trayFrameOut) {
+                *trayFrameOut = frame;
+            }
+            return child;
+        }
+    }
+    return nullptr;
+}
+void LogTaskbarLayoutModeTai(bool rootIsFrame, bool trayInFrame) {
+    static std::atomic<int> lastMode{-1};
+    const int mode = (rootIsFrame ? 2 : 0) | (trayInFrame ? 1 : 0);
+    if (lastMode.exchange(mode) != mode) {
+        Wh_Log(L"[TAI] taskbar layout: rootIsFrame=%d trayInFrame=%d", rootIsFrame ? 1 : 0, trayInFrame ? 1 : 0);
+    }
+}
+// --- tray item pinning, ported from the vo fork -------------------------
+// On the newer taskbar layout the system tray is the content of a
+// Taskbar.TaskbarExtensionElement that is an item of TaskbarFrameRepeater,
+// laid out at the right end of the row. Windows sets the tray item's
+// ParentForTransform to the taskbar frame, which would make it skip RootGrid's
+// offset and scale (the island's move/shrink), and its layout x follows the
+// repeater width. We clear that transform and pin the tray frame to the
+// repeater origin on every layout pass, then ApplyStyle positions the tray grid
+// from there. Only layout offsets are summed, never visual ones.
+FrameworkElement GetTrayItemFrameTai(FrameworkElement const& element,
+                                     winrt::hstring const& className) {
+  if (!element || className != L"Taskbar.TaskbarExtensionElement") {
+    return nullptr;
+  }
+  try {
+    auto contentControl =
+        element.try_as<winrt::Windows::UI::Xaml::Controls::ContentControl>();
+    auto content = contentControl
+        ? contentControl.Content().try_as<FrameworkElement>()
+        : nullptr;
+    if (content &&
+        winrt::get_class_name(content) == L"SystemTray.SystemTrayFrame") {
+      return content;
+    }
+  } catch (...) {
+  }
+  return nullptr;
+}
+FrameworkElement FindTrayItemTai(FrameworkElement const& taskbarFrameRepeater,
+                                 FrameworkElement* trayFrame) {
+  FrameworkElement itemFrame = nullptr;
+  FrameworkElement trayItem = nullptr;
+  if (taskbarFrameRepeater) {
+    trayItem = EnumChildElements(
+        taskbarFrameRepeater, [&itemFrame](FrameworkElement child) {
+          itemFrame = GetTrayItemFrameTai(child, winrt::get_class_name(child));
+          return itemFrame != nullptr;
+        });
+  }
+  if (trayFrame) {
+    *trayFrame = trayItem ? itemFrame : nullptr;
+  }
+  return trayItem;
+}
+bool PinTrayFrameToRepeaterOriginTai(
+    FrameworkElement const& trayFrame,
+    FrameworkElement const& taskbarFrameRepeater,
+    float* movedByX) {
+  if (movedByX) {
+    *movedByX = 0.0f;
+  }
+  if (!trayFrame || !taskbarFrameRepeater) {
+    return false;
+  }
+  float layoutX = 0.0f;
+  auto element = Media::VisualTreeHelper::GetParent(trayFrame)
+                     .try_as<FrameworkElement>();
+  for (int depth = 0; element && depth < 8; depth++) {
+    if (element == taskbarFrameRepeater) {
+      if (!std::isfinite(layoutX)) {
+        return false;
+      }
+      auto visual = winrt::Windows::UI::Xaml::Hosting::
+          ElementCompositionPreview::GetElementVisual(trayFrame);
+      const auto offset = visual.Offset();
+      if (std::abs(offset.x + layoutX) > 0.01f) {
+        Wh_Log(L"[TAI] tray frame x %.2f -> %.2f", offset.x, -layoutX);
+        visual.Offset({-layoutX, offset.y, offset.z});
+        if (movedByX) {
+          *movedByX = -layoutX - offset.x;
+        }
+      }
+      return true;
+    }
+    layoutX += element.ActualOffset().x;
+    element = Media::VisualTreeHelper::GetParent(element)
+                  .try_as<FrameworkElement>();
+  }
+  return false;
+}
+struct TrayItemTransformTrackerTai {
+  winrt::weak_ref<FrameworkElement> taskbarFrame;
+  winrt::impl::event_revoker<
+      IFrameworkElement,
+      &winrt::impl::abi<IFrameworkElement>::type::remove_LayoutUpdated>
+      layoutUpdatedRevoker;
+  winrt::Windows::UI::Composition::Visual originalParentForTransform{nullptr};
+  bool pinned{false};
+};
+[[clang::no_destroy]] std::optional<std::list<TrayItemTransformTrackerTai>>
+    g_trayItemTransformTrackersTai{std::in_place};
+FrameworkElement FindTrayItemOfTaskbarFrameTai(
+    FrameworkElement const& taskbarFrame,
+    FrameworkElement* taskbarFrameRepeater,
+    FrameworkElement* trayFrame) {
+  FrameworkElement child = taskbarFrame;
+  if (!child || !(child = FindChildByName(child, L"RootGrid")) ||
+      !(child = FindChildByName(child, L"TaskbarFrameRepeater"))) {
+    return nullptr;
+  }
+  if (taskbarFrameRepeater) {
+    *taskbarFrameRepeater = child;
+  }
+  return FindTrayItemTai(child, trayFrame);
+}
+bool UpdateTrayItemTransformTai(TrayItemTransformTrackerTai& tracker,
+                                FrameworkElement const& taskbarFrame) {
+  FrameworkElement taskbarFrameRepeater = nullptr;
+  FrameworkElement trayFrame = nullptr;
+  auto trayItem = FindTrayItemOfTaskbarFrameTai(
+      taskbarFrame, &taskbarFrameRepeater, &trayFrame);
+  if (!trayItem) {
+    return false;
+  }
+  auto visual =
+      winrt::Windows::UI::Xaml::Hosting::ElementCompositionPreview::
+          GetElementVisual(trayItem);
+  if (auto parentForTransform = visual.ParentForTransform()) {
+    if (!tracker.originalParentForTransform) {
+      tracker.originalParentForTransform = parentForTransform;
+    }
+    visual.ParentForTransform(nullptr);
+  }
+  float movedByX = 0.0f;
+  if (!PinTrayFrameToRepeaterOriginTai(trayFrame, taskbarFrameRepeater,
+                                       &movedByX)) {
+    return false;
+  }
+  if (!tracker.pinned) {
+    tracker.pinned = true;
+    if (movedByX != 0.0f) {
+      if (auto grid = FindChildByName(trayFrame, L"SystemTrayFrameGrid")) {
+        auto gridVisual = winrt::Windows::UI::Xaml::Hosting::
+            ElementCompositionPreview::GetElementVisual(grid);
+        const auto gridOffset = gridVisual.Offset();
+        gridVisual.Offset(
+            {gridOffset.x - movedByX, gridOffset.y, gridOffset.z});
+      }
+    }
+  }
+  return true;
+}
+bool TrackTrayItemTransformTai(FrameworkElement const& taskbarFrame) {
+  if (!g_trayItemTransformTrackersTai || !taskbarFrame) {
+    return false;
+  }
+  auto& trackers = *g_trayItemTransformTrackersTai;
+  trackers.remove_if(
+      [](auto const& tracker) { return !tracker.taskbarFrame.get(); });
+  for (auto& tracker : trackers) {
+    if (tracker.taskbarFrame.get() == taskbarFrame) {
+      return UpdateTrayItemTransformTai(tracker, taskbarFrame);
+    }
+  }
+  auto& tracker = trackers.emplace_back();
+  tracker.taskbarFrame = winrt::make_weak(taskbarFrame);
+  tracker.layoutUpdatedRevoker = taskbarFrame.LayoutUpdated(
+      winrt::auto_revoke_t{},
+      [trackerPtr = &tracker](
+          winrt::Windows::Foundation::IInspectable const&,
+          winrt::Windows::Foundation::IInspectable const&) {
+        if (g_unloading) {
+          return;
+        }
+        try {
+          if (auto frame = trackerPtr->taskbarFrame.get()) {
+            UpdateTrayItemTransformTai(*trackerPtr, frame);
+          }
+        } catch (...) {
+          Wh_Log(L"[TAI] LayoutUpdated error %08X", winrt::to_hresult());
+        }
+      });
+  return UpdateTrayItemTransformTai(tracker, taskbarFrame);
+}
+void RestoreTrayItemTransformsTai() {
+  if (!g_trayItemTransformTrackersTai) {
+    return;
+  }
+  for (auto& tracker : *g_trayItemTransformTrackersTai) {
+    tracker.layoutUpdatedRevoker.revoke();
+    auto taskbarFrame = tracker.taskbarFrame.get();
+    if (!taskbarFrame) {
+      continue;
+    }
+    try {
+      FrameworkElement trayFrame = nullptr;
+      auto trayItem =
+          FindTrayItemOfTaskbarFrameTai(taskbarFrame, nullptr, &trayFrame);
+      if (!trayItem) {
+        continue;
+      }
+      if (tracker.originalParentForTransform) {
+        winrt::Windows::UI::Xaml::Hosting::ElementCompositionPreview::
+            GetElementVisual(trayItem)
+                .ParentForTransform(tracker.originalParentForTransform);
+      }
+      auto frameVisual = winrt::Windows::UI::Xaml::Hosting::
+          ElementCompositionPreview::GetElementVisual(trayFrame);
+      const auto offset = frameVisual.Offset();
+      frameVisual.Offset({trayFrame.ActualOffset().x, offset.y, offset.z});
+    } catch (...) {
+    }
+  }
+  g_trayItemTransformTrackersTai.reset();
 }
 bool IsVerticalTaskbar() {
     APPBARDATA appBarData = {
@@ -2446,7 +2735,7 @@ bool HookTaskbarViewDllSymbols(HMODULE module,
             {
                 {LR"(protected: virtual void __cdecl winrt::Taskbar::implementation::AugmentedEntryPointButton::UpdateButtonPadding(void))"},
                 &AugmentedEntryPointButton_UpdateButtonPadding_Original,
-                AugmentedEntryPointButton_UpdateButtonPadding_Hook,
+                AugmentedEntryPointButton_UpdateButtonPadding_Hook, true,
             },
             {
                 {LR"(public: __cdecl winrt::impl::consume_Windows_UI_Xaml_IFrameworkElement<struct winrt::Windows::UI::Xaml::Controls::Primitives::RepeatButton>::Width(double)const )"},
@@ -2977,7 +3266,8 @@ XamlRoot XamlRootFromTaskbarHostSharedPtr(void* taskbarHostSharedPtr[2]) {
     if (!taskbarHostSharedPtr[0] && !taskbarHostSharedPtr[1]) {
         return nullptr;
     }
-    size_t taskbarElementIUnknownOffset = 0x48;
+    // On recent builds the taskbar element is at offset 0x10 (was 0x48).
+    size_t taskbarElementIUnknownOffset = 0x10;
 #if defined(_M_X64)
     {
         // 48:83EC 28 | sub rsp,28
@@ -2991,7 +3281,19 @@ XamlRoot XamlRootFromTaskbarHostSharedPtr(void* taskbarHostSharedPtr[2]) {
         }
     }
 #elif defined(_M_ARM64)
-    // Just use the default offset which will hopefully work in most cases.
+    {
+        // 7f2303d5 pacibsp
+        // fd7bbfa9 stp     fp, lr, [sp, #-0x10]!
+        // fd030091 mov     fp, sp
+        // 080c41f8 ldr     x8, [x0, #0x10]!
+        const DWORD* p = (const DWORD*)TaskbarHost_FrameHeight_Original;
+        if (p[0] == 0xD503237F && (p[1] & 0xFFC07FFF) == 0xA9807BFD &&
+            p[2] == 0x910003FD && (p[3] & 0xFFF00FE0) == 0xF8400C00) {
+            taskbarElementIUnknownOffset = (p[3] >> 12) & 0xFF;
+        } else {
+            Wh_Log(L"Unsupported TaskbarHost::FrameHeight");
+        }
+    }
 #else
 #error "Unsupported architecture"
 #endif
@@ -3459,17 +3761,12 @@ __int64 WINAPI CTraySearchControl__WndProc_Hook(void* pThis, void* pHwnd, unsign
 }
 interface ITaskGroup;
 interface ITaskItem;
-// _UpdateItemIcon has a third parameter whose type changed between Windows
-// builds: it was std::vector<TaskbarIcon::Variant> up to 24H2 and became
-// std::vector<TaskbarIcon::IconMetrics> in 25H2/26H2. The third argument is
-// passed by pointer in a register and is never inspected here, so it is taken
-// as an opaque pointer to keep the hook ABI-compatible with either build.
-using CTaskBand__UpdateItemIcon_WithArgs_t = void(WINAPI*)(void* pThis, ITaskGroup* param1, ITaskItem* param2, const void* param3);
+using CTaskBand__UpdateItemIcon_WithArgs_t = void(WINAPI*)(void* pThis, ITaskGroup* param1, ITaskItem* param2);
 CTaskBand__UpdateItemIcon_WithArgs_t CTaskBand__UpdateItemIcon_WithArgs_Original;
-void WINAPI CTaskBand__UpdateItemIcon_WithArgs_Hook(void* pThis, ITaskGroup* param1, ITaskItem* param2, const void* param3) {
+void WINAPI CTaskBand__UpdateItemIcon_WithArgs_Hook(void* pThis, ITaskGroup* param1, ITaskItem* param2) {
   Wh_Log(L"Method called: CTaskBand__UpdateItemIcon");
   if (CTaskBand__UpdateItemIcon_WithArgs_Original) {
-    CTaskBand__UpdateItemIcon_WithArgs_Original(pThis, param1, param2, param3);
+    CTaskBand__UpdateItemIcon_WithArgs_Original(pThis, param1, param2);
   }
   ApplySettingsFromTaskbarThreadIfRequired();
 }
@@ -3530,98 +3827,85 @@ bool HookTaskbarDllSymbolsStartButtonPosition() {
         Wh_Log(L"Failed to load taskbar.dll");
         return false;
     }
-    WindhawkUtils::SYMBOL_HOOK taskbarDllHooks[] = {{{LR"(public: virtual void __cdecl CTaskBand::RemoveIcon(struct ITaskItem *))"}, &CTaskBand_RemoveIcon_WithArgs_Original, CTaskBand_RemoveIcon_WithArgs_Hook},
-    {
-        {
-            // Current builds (25H2/26H2): the third argument is
-            // std::vector<TaskbarIcon::IconMetrics>.
-            LR"(protected: void __cdecl CTaskBand::_UpdateItemIcon(struct ITaskGroup *,struct ITaskItem *,class std::vector<struct TaskbarIcon::IconMetrics,class std::allocator<struct TaskbarIcon::IconMetrics> > const *))",
-            // 22H2-24H2: the third argument was std::vector<TaskbarIcon::Variant>.
-            LR"(protected: void __cdecl CTaskBand::_UpdateItemIcon(struct ITaskGroup *,struct ITaskItem *,class std::vector<struct TaskbarIcon::Variant,class std::allocator<struct TaskbarIcon::Variant> > const *))",
-            // Older builds had no third argument at all.
-            LR"(protected: void __cdecl CTaskBand::_UpdateItemIcon(struct ITaskGroup *,struct ITaskItem *))",
-        },
-        &CTaskBand__UpdateItemIcon_WithArgs_Original,
-        CTaskBand__UpdateItemIcon_WithArgs_Hook,
-        true,  // Cosmetic only (forces a re-apply); never fail the whole mod.
-    },
+    WindhawkUtils::SYMBOL_HOOK taskbarDllHooks[] = {{{LR"(public: virtual void __cdecl CTaskBand::RemoveIcon(struct ITaskItem *))"}, &CTaskBand_RemoveIcon_WithArgs_Original, CTaskBand_RemoveIcon_WithArgs_Hook, true},
+    {{LR"(protected: void __cdecl CTaskBand::_UpdateItemIcon(struct ITaskGroup *,struct ITaskItem *))"}, &CTaskBand__UpdateItemIcon_WithArgs_Original, CTaskBand__UpdateItemIcon_WithArgs_Hook, true},
     {
         {LR"(protected: static __int64 __cdecl CImpWndProc::s_WndProc(struct HWND__ *,unsigned int,unsigned __int64,__int64))"},
         &CImpWndProc__WndProc_Original,
-        CImpWndProc__WndProc_Hook,
+        CImpWndProc__WndProc_Hook, true,
     },
     {
         {LR"(protected: static __int64 __cdecl CTraySearchControl::s_WndProc(struct HWND__ *,unsigned int,unsigned __int64,__int64))"},
         &CTraySearchControl__WndProc_Original,
-        CTraySearchControl__WndProc_Hook,
+        CTraySearchControl__WndProc_Hook, true,
     },
     {
         {LR"(private: virtual __int64 __cdecl CSecondaryTaskBand::v_WndProc(struct HWND__ *,unsigned int,unsigned __int64,__int64))"},
         &CSecondaryTaskBand__WndProc_Original,
-        CSecondaryTaskBand__WndProc_Hook,
+        CSecondaryTaskBand__WndProc_Hook, true,
     },
     {
         {LR"(protected: virtual __int64 __cdecl CTaskBand::v_WndProc(struct HWND__ *,unsigned int,unsigned __int64,__int64))"},
         &CTaskBand__WndProc_Original,
-        CTaskBand__WndProc_Hook,
+        CTaskBand__WndProc_Hook, true,
     },
     {
         {LR"(protected: virtual __int64 __cdecl CTaskListWnd::v_WndProc(struct HWND__ *,unsigned int,unsigned __int64,__int64))"},
         &CTaskListWnd__WndProc_Original,
-        CTaskListWnd__WndProc_Hook,
+        CTaskListWnd__WndProc_Hook, true,
     },
     /////////////////////////////////////
     {
         {LR"(protected: long __cdecl CTaskBand::_InsertItem(struct HWND__ *,struct ITaskItem * *,struct HWND__ *,struct HWND__ *))"},
         &CTaskBand__InsertItem_Original,
-        CTaskBand__InsertItem_Hook,
+        CTaskBand__InsertItem_Hook, true,
     },
     {
         {LR"(protected: void __cdecl CTaskBand::_UpdateAllIcons(void))"},
         &CTaskBand__UpdateAllIcons_Original,
-        CTaskBand__UpdateAllIcons_Hook,
+        CTaskBand__UpdateAllIcons_Hook, true,
     },
     {
         {LR"(public: virtual void __cdecl CTaskBand::TaskOrderChanged(struct ITaskGroup *,int))"},
         &CTaskBand__TaskOrderChanged_Original,
-        CTaskBand__TaskOrderChanged_Hook,
+        CTaskBand__TaskOrderChanged_Hook, true,
     },
     {
         {LR"(protected: void __cdecl CTaskBand::_ProcessWindowDestroyed(struct HWND__ *))"},
         &CTaskBand__ProcessWindowDestroyed_Original,
-        CTaskBand__ProcessWindowDestroyed_Hook,
+        CTaskBand__ProcessWindowDestroyed_Hook, true,
     },
     {
         {LR"(public: void __cdecl TrayUI::_Hide(void))"},
         &TrayUI__Hide_Original,
-        TrayUI__Hide_Hook,
+        TrayUI__Hide_Hook, true,
     },
     {
         {LR"(private: void __cdecl CSecondaryTray::_AutoHide(bool))"},
         &CSecondaryTray__AutoHide_Original,
-        CSecondaryTray__AutoHide_Hook,
+        CSecondaryTray__AutoHide_Hook, true,
     },
     {
         {LR"(public: virtual __int64 __cdecl TrayUI::WndProc(struct HWND__ *,unsigned int,unsigned __int64,__int64,bool *))"},
         &TrayUI_WndProc_Original,
-        TrayUI_WndProc_Hook,
+        TrayUI_WndProc_Hook, true,
     },
     {
         {LR"(private: virtual __int64 __cdecl CSecondaryTray::v_WndProc(struct HWND__ *,unsigned int,unsigned __int64,__int64))"},
         &CSecondaryTray_v_WndProc_Original,
-        CSecondaryTray_v_WndProc_Hook,
+        CSecondaryTray_v_WndProc_Hook, true,
     },
     {
         {LR"(public: virtual int __cdecl winrt::impl::produce<struct winrt::WindowsUdk::UI::Shell::implementation::TaskbarSettings,struct winrt::WindowsUdk::UI::Shell::ITaskbarSettings>::get_Alignment(int *))"},
         &ITaskbarSettings_get_Alignment_Original,
-        ITaskbarSettings_get_Alignment_Hook,
+        ITaskbarSettings_get_Alignment_Hook, true,
     },
     {
         {LR"(protected: long __cdecl CTaskListWnd::_ComputeJumpViewPosition(struct ITaskBtnGroup *,int,struct Windows::Foundation::Point &,enum Windows::UI::Xaml::HorizontalAlignment &,enum Windows::UI::Xaml::VerticalAlignment &)const )"},
         &CTaskListWnd_ComputeJumpViewPosition_Original,
-        CTaskListWnd_ComputeJumpViewPosition_Hook,
+        CTaskListWnd_ComputeJumpViewPosition_Hook, true,
     },
-    {{LR"(public: void __cdecl TrayUI::_OnDPIChanged(void))"}, &TrayUI__OnDPIChanged_WithoutArgs_Original, TrayUI__OnDPIChanged_WithoutArgs_Hook},
+    {{LR"(public: void __cdecl TrayUI::_OnDPIChanged(void))"}, &TrayUI__OnDPIChanged_WithoutArgs_Original, TrayUI__OnDPIChanged_WithoutArgs_Hook, true},
         {
             {LR"(const CTaskBand::`vftable'{for `ITaskListWndSite'})"},
             &CTaskBand_ITaskListWndSite_vftable,
@@ -3692,16 +3976,34 @@ static void WINAPI TaskbarTelemetry_StartHideAnimationCompleted_WithoutArgs_Hook
   Wh_Log(L"Method called: TaskbarTelemetry_StartHideAnimationCompleted");
   return;
 }
+// Newer builds read the taskbar alignment from TaskbarFrame instead of
+// TaskbarSettings; keep forcing the centered alignment like before.
+ITaskbarSettings_get_Alignment_t TaskbarFrame_get_Alignment_Original;
+HRESULT WINAPI TaskbarFrame_get_Alignment_Hook(void* pThis, int* alignment) {
+  HRESULT ret = TaskbarFrame_get_Alignment_Original
+      ? TaskbarFrame_get_Alignment_Original(pThis, alignment)
+      : E_FAIL;
+  if (alignment && SUCCEEDED(ret) && !g_unloading) {
+    *alignment = 1;
+  }
+  return ret;
+}
 bool HookTaskbarViewDllSymbolsStartButtonPosition(HMODULE module) {
     // Taskbar.View.dll
-    WindhawkUtils::SYMBOL_HOOK symbolHooks[] = {{{LR"(public: static void __cdecl TaskbarTelemetry::StartItemEntranceAnimation<bool const &>(bool const &))"}, &orig_StartItemEntranceAnimation, Hook_StartItemEntranceAnimation_call},
-    {{LR"(public: static void __cdecl TaskbarTelemetry::StartItemPlateEntranceAnimation<bool const &>(bool const &))"}, &orig_StartItemPlateEntranceAnimation, Hook_StartItemPlateEntranceAnimation_call},
-    {{LR"(public: static void __cdecl TaskbarTelemetry::StartHideAnimationCompleted(void))"}, &TaskbarTelemetry_StartHideAnimationCompleted_WithoutArgs_Original, TaskbarTelemetry_StartHideAnimationCompleted_WithoutArgs_Hook},
-    {{LR"(public: static void __cdecl TaskbarTelemetry::StartEntranceAnimationCompleted(void))"}, &TaskbarTelemetry_StartEntranceAnimationCompleted_WithoutArgs_Original, TaskbarTelemetry_StartEntranceAnimationCompleted_WithoutArgs_Hook},
+    WindhawkUtils::SYMBOL_HOOK symbolHooks[] = {
+        {
+            {LR"(public: virtual int __cdecl winrt::impl::produce<struct winrt::Taskbar::implementation::TaskbarFrame,struct winrt::Taskbar::ITaskbarFrame>::get_Alignment(int *))"},
+            &TaskbarFrame_get_Alignment_Original,
+            TaskbarFrame_get_Alignment_Hook,
+            true,  // Newer Windows builds only.
+        },{{LR"(public: static void __cdecl TaskbarTelemetry::StartItemEntranceAnimation<bool const &>(bool const &))"}, &orig_StartItemEntranceAnimation, Hook_StartItemEntranceAnimation_call, true},
+    {{LR"(public: static void __cdecl TaskbarTelemetry::StartItemPlateEntranceAnimation<bool const &>(bool const &))"}, &orig_StartItemPlateEntranceAnimation, Hook_StartItemPlateEntranceAnimation_call, true},
+    {{LR"(public: static void __cdecl TaskbarTelemetry::StartHideAnimationCompleted(void))"}, &TaskbarTelemetry_StartHideAnimationCompleted_WithoutArgs_Original, TaskbarTelemetry_StartHideAnimationCompleted_WithoutArgs_Hook, true},
+    {{LR"(public: static void __cdecl TaskbarTelemetry::StartEntranceAnimationCompleted(void))"}, &TaskbarTelemetry_StartEntranceAnimationCompleted_WithoutArgs_Original, TaskbarTelemetry_StartEntranceAnimationCompleted_WithoutArgs_Hook, true},
         {
             {LR"(public: virtual int __cdecl winrt::impl::produce<struct winrt::Taskbar::implementation::TaskbarCollapsibleLayout,struct winrt::Microsoft::UI::Xaml::Controls::IVirtualizingLayoutOverrides>::ArrangeOverride(void *,struct winrt::Windows::Foundation::Size,struct winrt::Windows::Foundation::Size *))"},
             &TaskbarCollapsibleLayoutXamlTraits_ArrangeOverride_Original,
-            TaskbarCollapsibleLayoutXamlTraits_ArrangeOverride_Hook,
+            TaskbarCollapsibleLayoutXamlTraits_ArrangeOverride_Hook, true,
         },
         {
             {LR"(protected: virtual void __cdecl winrt::Taskbar::implementation::ExperienceToggleButton::UpdateButtonPadding(void))"},
@@ -3711,7 +4013,7 @@ bool HookTaskbarViewDllSymbolsStartButtonPosition(HMODULE module) {
         {
             {LR"(protected: virtual void __cdecl winrt::Taskbar::implementation::AugmentedEntryPointButton::UpdateButtonPadding(void))"},
             &AugmentedEntryPointButton_UpdateButtonPadding_Original,
-            AugmentedEntryPointButton_UpdateButtonPadding_Hook_StartButtonPosition,
+            AugmentedEntryPointButton_UpdateButtonPadding_Hook_StartButtonPosition, true,
         },
     };
     return HookSymbols(module, symbolHooks, ARRAYSIZE(symbolHooks));
@@ -6928,6 +7230,11 @@ ChildrenLayoutMeasurementTai CaptureChildrenLayoutTai(
       continue;
     }
     observation.className = winrt::get_class_name(observation.element);
+    // Newer layout: the tray is a child of the repeater, but it is measured and
+    // moved separately from the task buttons.
+    if (IsTrayExtensionElementTai(observation.element)) {
+      continue;
+    }
     observation.isStartButton =
         IsStartButtonElement(observation.element, observation.className);
     if (observation.className != L"Taskbar.AugmentedEntryPointButton") {
@@ -7101,6 +7408,9 @@ void ApplyMeasuredChildStyles(
     }
     auto const& child = observation.element;
     auto const& className = observation.className;
+    if (className == L"Taskbar.TaskbarExtensionElement") {
+      continue;
+    }
     SetElementPropertyFromString(
         child,
         className.c_str(),
@@ -7894,7 +8204,18 @@ bool ApplyStyle(FrameworkElement const& xamlRootContent, std::wstring monitorNam
   auto snapPx = [rasterizationScale](float value) -> float {
     return SnapToPhysicalPixel(value, rasterizationScale);
   };
-  auto taskFrame = FindChildByClassName(xamlRootContent, L"Taskbar.TaskbarFrame");
+  // Newer builds: the XAML root content is the taskbar frame itself.
+  const bool rootIsFrame =
+      winrt::get_class_name(xamlRootContent) == L"Taskbar.TaskbarFrame";
+  FrameworkElement taskFrame = nullptr;
+  if (rootIsFrame) {
+    taskFrame = xamlRootContent;
+  } else {
+    taskFrame = FindChildByClassName(xamlRootContent, L"Taskbar.TaskbarFrame");
+    if (!taskFrame) {
+      taskFrame = FindDescendantByClassNameTai(xamlRootContent, L"Taskbar.TaskbarFrame", 6);
+    }
+  }
   if (!taskFrame) {
     Wh_Log(L"Failed to find Taskbar.TaskbarFrame");
     return false;
@@ -7925,10 +8246,37 @@ bool ApplyStyle(FrameworkElement const& xamlRootContent, std::wstring monitorNam
     Wh_Log(L"Failed to find TaskbarFrameRepeater in rootGridTaskBar");
     return false;
   }
-  auto trayFrame = FindChildByClassName(xamlRootContent, L"SystemTray.SystemTrayFrame");
+  FrameworkElement trayFrame =
+      rootIsFrame ? nullptr
+                  : FindChildByClassName(xamlRootContent,
+                                         L"SystemTray.SystemTrayFrame");
+  FrameworkElement trayItem = nullptr;
+  if (!trayFrame) {
+    trayItem = FindTrayItemTai(taskbarFrameRepeater, &trayFrame);
+  }
+  if (!trayFrame) {
+    // Fallback for a build where the tray item shape differs: still find the
+    // tray frame so the island itself keeps working.
+    trayFrame = FindChildByClassName(xamlRootContent, L"SystemTray.SystemTrayFrame");
+    if (!trayFrame) {
+      trayFrame = FindDescendantByClassNameTai(xamlRootContent,
+                                               L"SystemTray.SystemTrayFrame", 8);
+    }
+  }
   if (!trayFrame) {
     Wh_Log(L"Failed to find SystemTray.SystemTrayFrame");
     return false;
+  }
+  bool trayInFrame = trayItem != nullptr;
+  if (trayInFrame && !g_unloading && !TrackTrayItemTransformTai(taskFrame)) {
+    // Don't take the whole island down if pinning fails.
+    Wh_Log(L"[TAI] Failed to pin the tray frame; falling back to beside-frame layout");
+    trayInFrame = false;
+  }
+  if (state.loggedTrayLayoutTai != (trayInFrame ? 1 : 0)) {
+    state.loggedTrayLayoutTai = trayInFrame ? 1 : 0;
+    Wh_Log(L"[TAI] taskbar layout: rootIsFrame=%d trayInFrame=%d",
+           rootIsFrame ? 1 : 0, trayInFrame ? 1 : 0);
   }
   auto systemTrayFrameGrid = FindChildByName(trayFrame, L"SystemTrayFrameGrid");
   if (!systemTrayFrameGrid) {
@@ -8008,7 +8356,7 @@ bool ApplyStyle(FrameworkElement const& xamlRootContent, std::wstring monitorNam
     Wh_Log(L"root width is too small");
     return false;
   }
-   const double taskbarVirtualSurfaceWidth = g_unloading
+   const double taskbarVirtualSurfaceWidth = (g_unloading || trayInFrame)
       ? rootWidth
       : CalculateDynamicTaskbarVirtualSurfaceWidth(
             taskbarChildrenMeasurement.visualChildCount,
@@ -8120,7 +8468,7 @@ bool ApplyStyle(FrameworkElement const& xamlRootContent, std::wstring monitorNam
   auto trayHorizontalAlignmentRef = trayFrame
       .GetValue(FrameworkElement::HorizontalAlignmentProperty())
       .try_as<winrt::Windows::Foundation::IReference<HorizontalAlignment>>();
-  if (trayHorizontalAlignmentRef && trayHorizontalAlignmentRef.Value() == HorizontalAlignment::Center) {
+  if (!trayInFrame && trayHorizontalAlignmentRef && trayHorizontalAlignmentRef.Value() == HorizontalAlignment::Center) {
     trayFrame.SetValue(FrameworkElement::HorizontalAlignmentProperty(), winrt::box_value(HorizontalAlignment::Right));
   }
   int childrenCountTray = 0;
@@ -8256,6 +8604,7 @@ bool ApplyStyle(FrameworkElement const& xamlRootContent, std::wstring monitorNam
       std::max<double>(static_cast<double>(visualOffsetTolerance) * 2.0,
                        static_cast<double>(g_settings.userDefinedTaskbarButtonSize) * 0.75);
   const bool taskbarLayoutIsTrayConstrained =
+      !trayInFrame &&
       !useVirtualTaskbarSurface &&
       trayFrameWidth > 0 &&
       taskbarRightEdge > taskbarLeftEdge &&
@@ -8269,8 +8618,25 @@ bool ApplyStyle(FrameworkElement const& xamlRootContent, std::wstring monitorNam
                static_cast<float>(startButtonLeft)) <= visualOffsetTolerance &&
       std::abs(state.stableStartButtonAnchorWidth -
                static_cast<float>(startButtonWidth)) <= visualOffsetTolerance;
-  const double fallbackTaskbarAnchorLeft =
-      taskbarLayoutIsEdgeClamped ? taskbarLeftEdge : predictedCenteredTaskbarLeft;
+  // Newer layout: Windows lays the task buttons out together with the tray, so
+  // the centered position can't be predicted from the widths alone. Use the
+  // measured left edge of the buttons (converted to RootGrid coordinates).
+  double repeaterLeftInRoot = 0.0;
+  if (trayInFrame) {
+    try {
+      repeaterLeftInRoot = taskbarFrameRepeater.TransformToVisual(rootGridTaskBar)
+                               .TransformPoint(winrt::Windows::Foundation::Point{0.0f, 0.0f})
+                               .X;
+    } catch (...) {
+      repeaterLeftInRoot = 0.0;
+    }
+    if (!std::isfinite(repeaterLeftInRoot)) {
+      repeaterLeftInRoot = 0.0;
+    }
+  }
+  const double fallbackTaskbarAnchorLeft = trayInFrame
+      ? (taskbarLeftEdge + repeaterLeftInRoot)
+      : (taskbarLayoutIsEdgeClamped ? taskbarLeftEdge : predictedCenteredTaskbarLeft);
   const bool useStableStartButtonAnchor =
       state.hasStableStartButtonAnchorRect &&
       (taskbarLayoutIsEdgeClamped ||
@@ -8280,6 +8646,15 @@ bool ApplyStyle(FrameworkElement const& xamlRootContent, std::wstring monitorNam
       ? static_cast<double>(state.stableStartButtonAnchorLeft)
       : fallbackTaskbarAnchorLeft;
   float targetTaskRootOffsetX = snapPx(targetContentLeft - static_cast<float>(taskbarAnchorLeft));
+  if (trayInFrame) {
+    // The tray item is pinned to the repeater origin (TrackTrayItemTransformTai),
+    // so the tray grid is placed from RootGrid's origin and moves with
+    // targetTaskRootOffsetX.
+    targetOffsetXTray = snapPx(
+        targetTrayLogicalLeft + static_cast<float>(trayFrameWidth) -
+        static_cast<float>(systemTrayFrameGrid.ActualWidth()) -
+        targetTaskRootOffsetX);
+  }
   float centeredTaskbarRightEdge = targetTrayLogicalLeft;
   const float taskbarBackgroundPadding =
       static_cast<float>(g_settings.userDefinedTaskbarBackgroundHorizontalPadding);
@@ -8463,7 +8838,7 @@ bool ApplyStyle(FrameworkElement const& xamlRootContent, std::wstring monitorNam
                                  0.001f,
                                  !g_unloading);
   SetVisualScaleCenterAndAnimate(systemTrayFrameGridVisual,
-                                 targetTaskbarIslandScale,
+                                 trayInFrame ? 1.0f : targetTaskbarIslandScale,
                                  trayScaleCenterLocalX,
                                  trayScaleCenterLocalY,
                                  0.001f,
@@ -8510,7 +8885,13 @@ bool ApplyStyle(FrameworkElement const& xamlRootContent, std::wstring monitorNam
         state.hasLastTargetTrayOffsetX = true;
       }
     } else {
-      systemTrayFrameGridVisual.Offset({0.0f, 0.0f, 0.0f});
+      if (trayInFrame) {
+        systemTrayFrameGridVisual.StopAnimation(L"Offset");
+        auto naturalTrayOffset = systemTrayFrameGrid.ActualOffset();
+        systemTrayFrameGridVisual.Offset({naturalTrayOffset.x, naturalTrayOffset.y, 0.0f});
+      } else {
+        systemTrayFrameGridVisual.Offset({0.0f, 0.0f, 0.0f});
+      }
       state.hasLastTargetTrayOffsetX = false;
     }
   }
@@ -9001,7 +9382,7 @@ BOOL Wh_ModInit() {
     // StartDocked.dll
     HMODULE moduleStartDocked = GetModuleHandle(L"StartDocked.dll");
     if (moduleStartDocked) {
-      WindhawkUtils::SYMBOL_HOOK StartDockedDll_hook[] = {{{LR"(private: void __cdecl StartDocked::StartSizingFrame::UpdateWindowRegion(class Windows::Foundation::Size))"}, &StartDocked__StartSizingFrame_UpdateWindowRegion_WithArgs_Original, StartDocked__StartSizingFrame_UpdateWindowRegion_WithArgs_Hook}};
+      WindhawkUtils::SYMBOL_HOOK StartDockedDll_hook[] = {{{LR"(private: void __cdecl StartDocked::StartSizingFrame::UpdateWindowRegion(class Windows::Foundation::Size))"}, &StartDocked__StartSizingFrame_UpdateWindowRegion_WithArgs_Original, StartDocked__StartSizingFrame_UpdateWindowRegion_WithArgs_Hook, true}};
       return WindhawkUtils::HookSymbols(moduleStartDocked, StartDockedDll_hook, ARRAYSIZE(StartDockedDll_hook));
     }
     return true;
@@ -9047,6 +9428,8 @@ void Wh_ModBeforeUninit() {
   HWND hTaskbarWnd = FindCurrentProcessTaskbarWnd();
   if (hTaskbarWnd) {
     ApplySettings(hTaskbarWnd);
+    RunFromWindowThread(
+        hTaskbarWnd, [](void*) { RestoreTrayItemTransformsTai(); }, nullptr);
   }
 }
 void Wh_ModUninit() {

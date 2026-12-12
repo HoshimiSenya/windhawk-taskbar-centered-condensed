@@ -19,6 +19,7 @@ Windows 11 keeps the taskbar as one fixed strip, icons squeezed in the middle an
 | Change | Details |
 | --- | --- |
 | **Windows 26H2 support** | The upstream build fails to initialize on Build 26300 and the taskbar shows no effect; this branch fixes the broken hook signature |
+| **December 2026 taskbar layout** | Auto-detects the new `TaskbarFrame` and tray placement, keeps the tray inside the island and scaled with it (v1.5.250) |
 | **Chinese settings UI** | Display names and descriptions of 36 settings translated; values unchanged, saved settings unaffected |
 | **Symbol checking tools** | 17 scripts under `tools/` to quickly locate broken hooks after a Windows update |
 
